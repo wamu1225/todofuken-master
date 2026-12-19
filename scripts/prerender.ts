@@ -115,16 +115,25 @@ for (const [slug, title, desc, content] of [
 console.log('✓ /about/ /privacy/');
 
 // ── sitemap.xml ──
-// lastmod は最後にソースが変わった日（2026-11-07 監督）。ビルドした日にすると毎回すべてが「今日」になり、変わったかどうかが伝わらない
-const today = (() => { try { return execSync('git log -1 --format=%cs -- src scripts/prerender.ts', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || new Date().toISOString().split('T')[0]; } catch { return new Date().toISOString().split('T')[0]; } })();
+// lastmod はページごとに、そのページの中身が最後に変わった日（2026-11-07 監督、2026-12-19 ページ単位に）。
+// トップ＝ゲームのソース（about と privacy の文を除く src）、about／privacy＝static-pages.ts のそれぞれの文。
+// ビルドした日にすると毎回すべてが「今日」になり、変わったかどうかが伝わらない。git が無ければ今日
+const todayIso = new Date().toISOString().split('T')[0];
+const gitDate = (args: string): string => {
+  try {
+    const out = execSync(`git log ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    return out.split('\n').map((l) => l.trim()).find((l) => /^\d{4}-\d{2}-\d{2}$/.test(l)) || todayIso;
+  } catch { return todayIso; }
+};
+const constDate = (name: string) => gitDate(`--format=%cs -s -L '/export const ${name}/,/\`;$/:src/data/static-pages.ts'`);
 const urls = [
-  { loc: `${BASE_URL}/`, priority: '1.0' },
-  { loc: `${BASE_URL}/about/`, priority: '0.3' },
-  { loc: `${BASE_URL}/privacy/`, priority: '0.2' },
+  { loc: `${BASE_URL}/`, priority: '1.0', lastmod: gitDate(`-1 --format=%cs -- src ':!src/data/static-pages.ts' ':!src/pages/StaticPage.tsx'`) },
+  { loc: `${BASE_URL}/about/`, priority: '0.3', lastmod: constDate('ABOUT_CONTENT') },
+  { loc: `${BASE_URL}/privacy/`, priority: '0.2', lastmod: constDate('PRIVACY_CONTENT') },
 ];
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${today}</lastmod><priority>${u.priority}</priority></url>`).join('\n')}
+${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><priority>${u.priority}</priority></url>`).join('\n')}
 </urlset>`;
 fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml);
 console.log(`✓ sitemap.xml（全${urls.length}URL）`);
